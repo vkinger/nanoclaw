@@ -64,8 +64,9 @@ export interface ScheduledTask {
   next_run: string | null;
   last_run: string | null;
   last_result: string | null;
-  status: 'active' | 'paused' | 'completed';
+  status: 'active' | 'paused' | 'completed' | 'firing';
   created_at: string;
+  name?: string;
 }
 
 export interface TaskRunLog {

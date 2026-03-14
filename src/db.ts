@@ -93,6 +93,15 @@ function createSchema(database: Database.Database): void {
     /* column already exists */
   }
 
+  // Add name column for task idempotency (#783)
+  try {
+    database.exec(
+      `ALTER TABLE scheduled_tasks ADD COLUMN name TEXT`,
+    );
+  } catch {
+    /* column already exists */
+  }
+
   // Add is_bot_message column if it doesn't exist (migration for existing DBs)
   try {
     database.exec(
@@ -364,12 +373,12 @@ export function getMessagesSince(
 }
 
 export function createTask(
-  task: Omit<ScheduledTask, 'last_run' | 'last_result'>,
+  task: Omit<ScheduledTask, 'last_run' | 'last_result'> & { name?: string },
 ): void {
   db.prepare(
     `
-    INSERT INTO scheduled_tasks (id, group_folder, chat_jid, prompt, schedule_type, schedule_value, context_mode, next_run, status, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO scheduled_tasks (id, group_folder, chat_jid, prompt, schedule_type, schedule_value, context_mode, next_run, status, created_at, name)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     task.id,
@@ -382,6 +391,7 @@ export function createTask(
     task.next_run,
     task.status,
     task.created_at,
+    task.name || null,
   );
 }
 
@@ -465,6 +475,26 @@ export function getDueTasks(): ScheduledTask[] {
     .all(now) as ScheduledTask[];
 }
 
+export function markTaskFiring(taskId: string): boolean {
+  const result = db
+    .prepare(
+      `UPDATE scheduled_tasks SET status = 'firing' WHERE id = ? AND status = 'active'`,
+    )
+    .run(taskId);
+  return result.changes > 0;
+}
+
+export function getActiveTaskByName(
+  groupFolder: string,
+  name: string,
+): ScheduledTask | undefined {
+  return db
+    .prepare(
+      `SELECT * FROM scheduled_tasks WHERE group_folder = ? AND name = ? AND status IN ('active', 'firing') LIMIT 1`,
+    )
+    .get(groupFolder, name) as ScheduledTask | undefined;
+}
+
 export function updateTaskAfterRun(
   id: string,
   nextRun: string | null,
@@ -474,7 +504,8 @@ export function updateTaskAfterRun(
   db.prepare(
     `
     UPDATE scheduled_tasks
-    SET next_run = ?, last_run = ?, last_result = ?, status = CASE WHEN ? IS NULL THEN 'completed' ELSE status END
+    SET next_run = ?, last_run = ?, last_result = ?,
+        status = CASE WHEN ? IS NULL THEN 'completed' ELSE 'active' END
     WHERE id = ?
   `,
   ).run(nextRun, now, lastResult, nextRun, id);

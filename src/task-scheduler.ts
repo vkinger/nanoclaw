@@ -13,6 +13,7 @@ import {
   getDueTasks,
   getTaskById,
   logTaskRun,
+  markTaskFiring,
   updateTask,
   updateTaskAfterRun,
 } from './db.js';
@@ -256,9 +257,12 @@ export function startSchedulerLoop(deps: SchedulerDependencies): void {
       }
 
       for (const task of dueTasks) {
-        // Re-check task status in case it was paused/cancelled
         const currentTask = getTaskById(task.id);
         if (!currentTask || currentTask.status !== 'active') {
+          continue;
+        }
+
+        if (!markTaskFiring(currentTask.id)) {
           continue;
         }
 

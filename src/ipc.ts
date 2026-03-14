@@ -5,7 +5,13 @@ import { CronExpressionParser } from 'cron-parser';
 
 import { DATA_DIR, IPC_POLL_INTERVAL, TIMEZONE } from './config.js';
 import { AvailableGroup } from './container-runner.js';
-import { createTask, deleteTask, getTaskById, updateTask } from './db.js';
+import {
+  createTask,
+  deleteTask,
+  getActiveTaskByName,
+  getTaskById,
+  updateTask,
+} from './db.js';
 import { isValidGroupFolder } from './group-folder.js';
 import { logger } from './logger.js';
 import { RegisteredGroup } from './types.js';
@@ -164,6 +170,7 @@ export async function processTaskIpc(
     groupFolder?: string;
     chatJid?: string;
     targetJid?: string;
+    taskName?: string;
     // For register_group
     jid?: string;
     name?: string;
@@ -247,6 +254,17 @@ export async function processTaskIpc(
           nextRun = date.toISOString();
         }
 
+        if (data.taskName) {
+          const existing = getActiveTaskByName(targetFolder, data.taskName);
+          if (existing) {
+            logger.info(
+              { taskId: existing.id, name: data.taskName, sourceGroup },
+              'Task with same name already exists, skipping creation',
+            );
+            break;
+          }
+        }
+
         const taskId =
           data.taskId ||
           `task-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -265,9 +283,10 @@ export async function processTaskIpc(
           next_run: nextRun,
           status: 'active',
           created_at: new Date().toISOString(),
+          name: data.taskName,
         });
         logger.info(
-          { taskId, sourceGroup, targetFolder, contextMode },
+          { taskId, sourceGroup, targetFolder, contextMode, name: data.taskName },
           'Task created via IPC',
         );
       }
